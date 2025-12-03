@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lista de Animes de Ena y Mizuki (Con Guardado)</title>
+    <!-- Carga de Tailwind CSS para el diseño -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configuración para usar la fuente Inter y colores personalizados (Temas Radiantes) -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        // Colores Ciberpunk Radiantes (Neon Cyan)
+                        'primary-dark': '#0A0A0F', // Fondo principal (Casi Negro)
+                        'secondary-dark': '#1A1E29', // Contenedores y Header (Gris Azulado Oscuro)
+                        'secondary-light': '#26495c', // Detalles/Etiquetas (Azul Oscuro Medio)
+                        'text-light': '#f0f9ff', // Texto general (Blanco Azulado Brillante)
+                        'accent': '#22d3ee', // Cyan-400 (Acento eléctrico)
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos CSS para animaciones y elementos no cubiertos por Tailwind */
+        body {
+            /* Nuevo fondo con degradado radial para efecto radiante */
+            background: radial-gradient(circle at center, #131720 0%, #0A0A0F 100%);
+        }
+        .anime-poster {
+            max-height: 400px;
+            object-fit: cover;
+        }
+        details[open] summary ~ * {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .profile-pic {
+            width: 48px;
+            height: 48px;
+            object-fit: cover;
+            border-radius: 50%;
+            border: 2px solid theme('colors.accent');
+            flex-shrink: 0; /* Evita que la imagen se comprima */
+        }
+        
+        /* Efecto NEON para el título en hover */
+        .anime-item summary .anime-title {
+            /* Transición para un brillo suave */
+            transition: text-shadow 0.3s ease-in-out, color 0.3s ease-in-out;
+            color: theme('colors.text-light'); /* Asegura el color inicial */
+        }
+
+        /* Aplicar el efecto de sombra de texto (Neon) cuando se hace hover sobre la tarjeta */
+        .anime-item:hover .anime-title {
+            text-shadow: 
+                0 0 4px theme('colors.accent'), 
+                0 0 8px theme('colors.accent'), 
+                0 0 16px theme('colors.accent'); /* Capas de sombra para el efecto de brillo neon */
+        }
+        /* Fin de Efecto NEON */
+
+        /* Estilo para el checkbox */
+        .custom-checkbox {
+            appearance: none;
+            width: 28px;
+            height: 28px;
+            border: 2px solid theme('colors.accent');
+            border-radius: 6px;
+            margin-left: 12px;
+            cursor: pointer;
+            position: relative;
+            background-color: transparent;
+            transition: all 0.2s ease-in-out;
+            flex-shrink: 0; /* Asegura que no se deforme */
+        }
+        .custom-checkbox:checked {
+            background-color: theme('colors.accent');
+            border-color: theme('colors.accent');
+        }
+        .custom-checkbox:checked::after {
+            content: '✓';
+            color: theme('colors.primary-dark');
+            font-size: 18px;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-weight: bold;
+        }
+        /* Estilo para el contenedor principal del sumario */
+        .summary-content {
+            display: flex;
+            align-items: center;
+            flex-grow: 1; 
+            margin-right: 1rem;
+        }
+    </style>
+</head>
+<body class="font-sans antialiased min-h-screen bg-primary-dark text-text-light">
+
+    <div class="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
+        
+        <!-- Encabezado Principal (Estilo único) -->
+        <header class="bg-primary-dark pt-6 pb-4 mb-8">
+            <h1 class="text-6xl font-extrabold tracking-tight text-text-light mb-1 border-b-4 border-accent pb-3 inline-block">
+                Lista de Animes
+            </h1>
+            <!-- Subtítulo colaborativo -->
+            <p class="text-3xl font-semibold text-accent mt-2">
+                De Ena y Mizuki
+            </p>
+        </header>
+
+        <!-- Contenedor de la Lista de Animes (Generado por JS) -->
+        <main id="anime-list-container" class="space-y-4">
+            <p id="loading-message" class="text-accent text-lg">Cargando lista y conectando...</p>
+        </main>
+
+        <!-- Pie de página -->
+        <footer class="mt-12 text-center text-secondary-light text-sm">
+            <p>&copy; Lista de seguimiento creada por Ena y Mizuki. Los datos se guardan en tiempo real. ✨</p>
+        </footer>
+
+    </div>
+
+    <!-- Script de Firebase y Lógica de la Aplicación -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, setDoc, updateDoc, onSnapshot, query, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuración de variables globales
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId;
+        const listContainer = document.getElementById('anime-list-container');
+        const loadingMessage = document.getElementById('loading-message');
+
+        // El nuevo color de fondo (hex code) para los placehoulders.
+        const NEW_PRIMARY_DARK_HEX = '0A0A0F';
+
+        // Datos iniciales para poblar la lista si está vacía
+        const initialAnimes = [
+            // [EJEMPLO DE CÓMO AÑADIR UN NUEVO ANIME]
+            /*
+            { 
+                title: "Nuevo Anime de Prueba", 
+                priority: "Media", 
+                seasons: "1", 
+                genre: "Fantasía, Drama", 
+                description: "Una descripción de ejemplo para el nuevo anime que quieres añadir a la lista. Puedes cambiar el icono y el color.", 
+                icon: "✨", 
+                color: "fbbd23", // Color de acento para el icono (ej: Amber-400)
+                isWatched: false 
+            },
+            */
+            { title: "Ataque de los Titanes (Shingeki no Kyojin)", priority: "Alta (¡Recomendación de Day!)", seasons: "4 (Finalizadas)", genre: "Acción, Fantasía Oscura, Militar", description: "La humanidad se ve forzada a vivir en ciudades rodeadas por enormes muros, para protegerse de los gigantes gigantescos humanoides devoradores de personas conocidos como Titanes. Esta es una historia de supervivencia, venganza y el descubrimiento de la verdad detrás de los muros.", icon: "⚔️", color: "fb7185", isWatched: false },
+            { title: "Kaguya-sama: Love is War", priority: "Media (Para ver en maratón)", seasons: "3 + Película", genre: "Comedia, Romance, Escolar", description: "Dos genios, Miyuki Shirogane y Kaguya Shinomiya, se encuentran en la cima del consejo estudiantil de la Academia Shuchiin. Ambos se gustan, pero son demasiado orgullosos para confesarlo. ¡Comienza una guerra psicológica para que el otro se confiese primero!.", icon: "💖", color: "f97316", isWatched: false },
+            { title: "Cyberpunk: Edgerunners", priority: "Alta (¡Recomendación mía!)", seasons: "1 (Miniserie)", genre: "Ciencia Ficción, Cyberpunk, Acción", description: "En una ciudad futurista obsesionada con la tecnología y la modificación corporal, un joven sin nada que perder intenta sobrevivir convirtiéndose en un *edgerunner* (un mercenario proscrito) para ganar dinero. Es una historia intensa con un estilo visual impresionante.", icon: "🤖", color: "5b21b6", isWatched: false },
+        ];
+
+        /**
+         * Renderiza la lista de animes en el DOM.
+         * @param {Array<Object>} animes - Array de objetos anime.
+         */
+        function renderAnimeList(animes) {
+            loadingMessage.classList.add('hidden');
+            listContainer.innerHTML = ''; // Limpiar lista
+            
+            if (animes.length === 0) {
+                listContainer.innerHTML = '<p class="text-text-light/70 italic">La lista está vacía. Recarga la página para restaurar los elementos iniciales si es necesario.</p>';
+                return;
+            }
+
+            animes.forEach(anime => {
+                // Clases condicionales para animes vistos
+                const watchedClasses = anime.isWatched ? 'opacity-50 hover:opacity-100 ring-1 ring-secondary-light' : 'hover:bg-secondary-dark/70 open:ring-4 open:ring-accent/50';
+
+                const html = `
+                    <details class="anime-item bg-secondary-dark text-text-light p-4 rounded-xl shadow-xl border border-secondary-light transition duration-300 ${watchedClasses}">
+                        <!-- Sumario (Siempre Visible) -->
+                        <summary class="flex items-center justify-between cursor-pointer font-semibold text-lg hover:text-accent transition duration-150">
+                            <!-- Contenedor izquierdo: Icono y Título -->
+                            <div class="flex items-center space-x-4 flex-1">
+                                <!-- Foto de Perfil (Placeholder Icono) -->
+                                <img src="https://placehold.co/48x48/${NEW_PRIMARY_DARK_HEX}/${anime.color}?text=${anime.icon}" alt="Icono ${anime.icon}" class="profile-pic border-accent">
+                                <span class="truncate anime-title">${anime.title}</span>
+                            </div>
+                            
+                            <!-- Contenedor derecho: Checkbox y Flecha (Alineado a la derecha) -->
+                            <div class="flex items-center space-x-4">
+                                <!-- Checkbox para marcar como visto (MOVIDO AQUÍ) -->
+                                <input type="checkbox" data-id="${anime.id}" class="custom-checkbox" ${anime.isWatched ? 'checked' : ''}>
+
+                                <!-- Flecha de Desplegar -->
+                                <span class="text-sm text-accent">
+                                    <svg class="w-5 h-5 transition duration-300 transform" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                                </span>
+                            </div>
+                        </summary>
+
+                        <!-- Contenido Desplegable: Poster y Descripción -->
+                        <div class="mt-4 pt-4 border-t border-secondary-light">
+                            <div class="grid md:grid-cols-3 gap-4 items-start">
+                                <!-- Poster del Anime -->
+                                <div class="md:col-span-1">
+                                    <img src="https://placehold.co/400x560/${NEW_PRIMARY_DARK_HEX}/${anime.color}?text=POSTER+DEL+ANIME" alt="Poster de ${anime.title}" class="anime-poster w-full rounded-lg shadow-lg">
+                                </div>
+                                <!-- Descripción y Detalles -->
+                                <div class="md:col-span-2 space-y-3">
+                                    <h3 class="text-xl font-bold text-accent">Descripción:</h3>
+                                    <p class="text-text-light leading-relaxed">${anime.description}</p>
+                                    <div class="mt-4 text-sm bg-secondary-light/50 p-3 rounded-lg border border-secondary-light">
+                                        <p><span class="font-bold text-accent">Prioridad:</span> ${anime.priority}</p>
+                                        <p><span class="font-bold text-accent">Temporadas:</span> ${anime.seasons}</p>
+                                        <p><span class="font-bold text-accent">Género:</span> ${anime.genre}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+                `;
+                listContainer.insertAdjacentHTML('beforeend', html);
+            });
+
+            // Re-adjuntar listeners de checkbox después de renderizar
+            document.querySelectorAll('.custom-checkbox').forEach(checkbox => {
+                checkbox.addEventListener('change', (e) => {
+                    const id = e.target.dataset.id;
+                    const isWatched = e.target.checked;
+                    toggleWatched(id, isWatched);
+                });
+            });
+        }
+
+        /**
+         * Actualiza el estado 'isWatched' de un anime en Firestore.
+         * @param {string} animeId - ID del documento en Firestore.
+         * @param {boolean} isWatched - Nuevo estado.
+         */
+        async function toggleWatched(animeId, isWatched) {
+            if (!userId || !db) return console.error("Database or User not ready.");
+            const docRef = doc(db, `artifacts/${appId}/public/data/anime_list`, animeId);
+            try {
+                // Actualiza solo el campo 'isWatched'
+                await updateDoc(docRef, { isWatched: isWatched });
+                console.log(`Anime ${animeId} marcado como visto: ${isWatched}`);
+            } catch (e) {
+                console.error("Error updating document: ", e);
+            }
+        }
+
+        /**
+         * Inicializa la app de Firebase, autenticación y el listener de Firestore.
+         */
+        async function initializeAppAndFirestore() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Autenticación: Usar token si existe, sino anonimamente
+                await new Promise(resolve => {
+                    onAuthStateChanged(auth, async (user) => {
+                        if (user) {
+                            userId = user.uid;
+                        } else if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                            userId = auth.currentUser.uid;
+                        } else {
+                            const anonymousUser = await signInAnonymously(auth);
+                            userId = anonymousUser.user.uid;
+                        }
+                        resolve();
+                    });
+                });
+
+                // Inicializar Data (solo si la colección está vacía)
+                const colRef = collection(db, `artifacts/${appId}/public/data/anime_list`);
+                const snapshotCheck = await getDocs(query(colRef));
+
+                if (snapshotCheck.empty) {
+                    console.log("Initializing database with starter anime list.");
+                    const batch = writeBatch(db);
+                    initialAnimes.forEach((anime) => {
+                        const newDocRef = doc(colRef);
+                        // Usamos el ID de Firestore como ID interno
+                        batch.set(newDocRef, { ...anime, id: newDocRef.id });
+                    });
+                    await batch.commit();
+                }
+
+                // Listener en tiempo real (onSnapshot)
+                onSnapshot(colRef, (snapshot) => {
+                    const animes = [];
+                    snapshot.forEach((doc) => {
+                        animes.push({ id: doc.id, ...doc.data() });
+                    });
+                    
+                    // Ordenar: No vistos primero, luego vistos (usando el campo booleano)
+                    animes.sort((a, b) => a.isWatched - b.isWatched || a.title.localeCompare(b.title));
+                    
+                    renderAnimeList(animes);
+                }, (error) => {
+                    console.error("Error listening to Firestore:", error);
+                    loadingMessage.textContent = 'Error al cargar la lista. Revisa la consola para más detalles.';
+                });
+
+            } catch (e) {
+                console.error("Fatal error during Firebase initialization:", e);
+                loadingMessage.textContent = 'Error fatal al iniciar la aplicación.';
+            }
+        }
+
+        window.onload = initializeAppAndFirestore;
+    </script>
+</body>
+</html>
