@@ -187,6 +187,7 @@
 
             animes.forEach(anime => {
                 // Clases condicionales para animes vistos
+                // En modo local (sin DB), isWatched no tendrá efecto visual persistente
                 const watchedClasses = anime.isWatched ? 'opacity-50 hover:opacity-100 ring-1 ring-secondary-light' : 'hover:bg-secondary-dark/70 open:ring-4 open:ring-accent/50';
 
                 const html = `
@@ -203,7 +204,7 @@
                             <!-- Contenedor derecho: Checkbox y Flecha (Alineado a la derecha) -->
                             <div class="flex items-center space-x-4">
                                 <!-- Checkbox para marcar como visto (MOVIDO AQUÍ) -->
-                                <input type="checkbox" data-id="${anime.id}" class="custom-checkbox" ${anime.isWatched ? 'checked' : ''}>
+                                <input type="checkbox" data-id="${anime.id}" class="custom-checkbox" ${anime.isWatched ? 'checked' : ''} ${!db ? 'disabled' : ''}>
 
                                 <!-- Flecha de Desplegar -->
                                 <span class="text-sm text-accent">
@@ -241,7 +242,8 @@
                 checkbox.addEventListener('change', (e) => {
                     const id = e.target.dataset.id;
                     const isWatched = e.target.checked;
-                    toggleWatched(id, isWatched);
+                    // Solo intentar guardar si la DB está inicializada
+                    if (db) toggleWatched(id, isWatched);
                 });
             });
         }
@@ -267,15 +269,24 @@
          * Inicializa la app de Firebase, autenticación y el listener de Firestore.
          */
         async function initializeAppAndFirestore() {
-            try {
-                // *** CORRECCIÓN CRÍTICA AÑADIDA AQUÍ ***
-                // 1. Verificar si la configuración de Firebase está realmente disponible.
-                if (Object.keys(firebaseConfig).length === 0 || !firebaseConfig.apiKey) {
-                    console.error("Firebase Configuration is missing. Cannot initialize Firebase.");
-                    loadingMessage.textContent = 'Error: Falta la configuración de la base de datos (Firebase).';
-                    return; // Detener la ejecución si no hay configuración
-                }
+            // Verificar si la configuración de Firebase está realmente disponible (solo si se ejecuta en un entorno que las proporciona)
+            const isPlatformReady = Object.keys(firebaseConfig).length > 0 && firebaseConfig.apiKey;
 
+            if (!isPlatformReady) {
+                console.warn("Firebase Configuration is missing. Running in Read-Only (Local Data) mode.");
+                loadingMessage.textContent = 'Modo Local (Sin guardado): La configuración de la base de datos no está disponible.';
+                
+                // Renderizar la lista inicial hardcodeada con IDs locales
+                renderAnimeList(initialAnimes.map((a, index) => ({ 
+                    ...a, 
+                    id: `local-doc-${index}`, 
+                    isWatched: false // No se puede mantener el estado sin DB
+                })));
+                return; // Detener la ejecución del código de base de datos
+            }
+
+            try {
+                // --- INICIO DE LA LÓGICA DE FIREBASE (Solo si isPlatformReady es true) ---
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
@@ -328,7 +339,7 @@
                 });
 
             } catch (e) {
-                // Aseguramos que cualquier error sea reportado a la consola
+                // Captura errores de inicialización de Firebase si la configuración era válida pero falló la conexión
                 console.error("Fatal error during Firebase initialization:", e);
                 loadingMessage.textContent = 'Error fatal al iniciar la aplicación. Consulta la consola.';
             }
