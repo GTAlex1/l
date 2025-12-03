@@ -110,8 +110,10 @@
     <div class="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
         
         <!-- Encabezado Principal (Estilo único) -->
-        <header class="bg-primary-dark pt-6 pb-4 mb-8">
-            <h1 class="text-6xl font-extrabold tracking-tight text-text-light mb-1 border-b-4 border-accent pb-3 inline-block">
+        <!-- Se elimina bg-primary-dark para heredar el degradado del body -->
+        <header class="pt-6 pb-4 mb-8">
+            <!-- El color del texto cambia a text-accent (cian neon) para que resalte -->
+            <h1 class="text-6xl font-extrabold tracking-tight text-accent mb-1 border-b-4 border-accent pb-3 inline-block">
                 Lista de Animes
             </h1>
             <!-- Subtítulo colaborativo -->
@@ -266,6 +268,14 @@
          */
         async function initializeAppAndFirestore() {
             try {
+                // *** CORRECCIÓN CRÍTICA AÑADIDA AQUÍ ***
+                // 1. Verificar si la configuración de Firebase está realmente disponible.
+                if (Object.keys(firebaseConfig).length === 0 || !firebaseConfig.apiKey) {
+                    console.error("Firebase Configuration is missing. Cannot initialize Firebase.");
+                    loadingMessage.textContent = 'Error: Falta la configuración de la base de datos (Firebase).';
+                    return; // Detener la ejecución si no hay configuración
+                }
+
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
@@ -318,8 +328,9 @@
                 });
 
             } catch (e) {
+                // Aseguramos que cualquier error sea reportado a la consola
                 console.error("Fatal error during Firebase initialization:", e);
-                loadingMessage.textContent = 'Error fatal al iniciar la aplicación.';
+                loadingMessage.textContent = 'Error fatal al iniciar la aplicación. Consulta la consola.';
             }
         }
 
